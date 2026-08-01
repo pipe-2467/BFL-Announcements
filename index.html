@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <title>BFL Party - Receiver</title>
+    <style>
+        body { background: #000; color: #fff; font-family: sans-serif; padding: 20px; text-align: center; }
+        #live-msg { font-size: 24px; color: #ff0000; font-weight: bold; margin: 20px 0; }
+        .alert-box { border: 2px solid #ff0000; padding: 15px; margin: 10px; border-radius: 10px; }
+    </style>
+</head>
+<body>
+    <h1>🔴 BFL Party Receiver</h1>
+    <button onclick="startListening()" style="padding: 15px; font-size: 18px; cursor: pointer;">เริ่มรับฟังประกาศ</button>
+    
+    <div id="live-msg">รอประกาศ...</div>
+    <div id="history"></div>
+
+    <script>
+        let lastId = 0;
+        
+        // 🚨 ตรงนี้คือที่อยู่ไฟล์จาก Repo A ของคุณ
+        const DATA_URL = "https://raw.githubusercontent.com/pipe-2467/BFL-Party-s-warning/main/alerts.json";
+
+        function startListening() {
+            alert("ระบบเริ่มทำงานแล้ว");
+            checkAlerts();
+            setInterval(checkAlerts, 3000);
+        }
+
+        async function checkAlerts() {
+            try {
+                // ใส่ ?t= เพื่อป้องกันไม่ให้เบราว์เซอร์จำค่าเก่า (Cache)
+                const res = await fetch(DATA_URL + "?t=" + Date.now());
+                const data = await res.json();
+
+                if (data.alerts && data.alerts.length > 0) {
+                    const latest = data.alerts[data.alerts.length - 1];
+                    
+                    if (latest.id > lastId) {
+                        lastId = latest.id;
+                        document.getElementById('live-msg').innerText = "📢 " + latest.message;
+                        
+                        // เล่นเสียง Intro
+                        const audio = new Audio('BFL-Partys-alert.webm');
+                        audio.play();
+                        
+                        updateHistory(data.alerts);
+                    }
+                }
+            } catch (e) { console.error("Error:", e); }
+        }
+
+        function updateHistory(alerts) {
+            const hist = document.getElementById('history');
+            hist.innerHTML = "<h3>ประวัติย้อนหลัง:</h3>" + 
+                alerts.slice().reverse().map(a => `<div class="alert-box">${a.message}</div>`).join('');
+        }
+    </script>
+</body>
+</html>
