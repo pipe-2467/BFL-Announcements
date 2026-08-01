@@ -1,221 +1,156 @@
--- ===================================================
--- BFL PARTY - RETRO WINDOWS STAFF SENDER (NO AUDIO)
--- ===================================================
-local HttpService = game:GetService("HttpService")
-local CoreGui = game:GetService("CoreGui")
-local UserInputService = game:GetService("UserInputService")
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BFL Party - Receiver Terminal</title>
+    <style>
+        body {
+            background-color: #050505;
+            color: #00ff00;
+            font-family: 'Courier New', Courier, monospace;
+            padding: 20px;
+            margin: 0;
+        }
+        .container {
+            max-width: 700px;
+            margin: 0 auto;
+            border: 1px solid #00ff00;
+            padding: 20px;
+            box-shadow: 0 0 15px rgba(0, 255, 0, 0.2);
+        }
+        .start-btn {
+            background: #00ff00;
+            color: #000;
+            border: none;
+            padding: 15px 25px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            width: 100%;
+            margin-bottom: 20px;
+            font-family: inherit;
+        }
+        .alert-banner {
+            border: 2px solid #ff0000;
+            color: #ff3333;
+            padding: 15px;
+            margin: 15px 0;
+            background: rgba(255, 0, 0, 0.1);
+            display: none;
+        }
+        .history-box {
+            margin-top: 25px;
+            border-top: 1px dashed #00ff00;
+            padding-top: 15px;
+        }
+        .history-item {
+            background: #111;
+            border-left: 3px solid #00ff00;
+            padding: 10px;
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+<body>
 
-local requestFunc = request or http_request or (syn and syn.request) or (http and http.request)
-if not requestFunc then
-    warn("❌ Executor ของคุณไม่รองรับ request function")
-    return
-end
+<div class="container">
+    <h2>[ BFL PARTY - BROADCAST LISTENER ]</h2>
+    <button id="listenBtn" class="start-btn" onclick="initListener()">▶ คลิกตรงนี้เพื่อเริ่มรับฟัง LIVE AUDIO</button>
 
--- ตั้งค่า GitHub ฝั่ง A
-local TOKEN = "ghp_xxxxxxxxxxxxxxxxxxxx" -- 🔑 ใส่ GitHub Personal Access Token
-local OWNER = "pipe-2467"
-local REPO = "BFL-Party-s-warning"
-local PATH = "alerts.json"
+    <div id="statusText">SYSTEM STATUS: IDLE</div>
 
-local function base64Encode(data)
-    local b = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-    return ((data:gsub('.', function(x) 
-        local r,b='',x:byte()
-        for i=8,1,-1 do r=r..(b%2^i-b%2^(i-1)>0 and '1' or '0') end
-        return r;
-    end)..'0000'):gsub('%d%d%d?%d?%d?%d?', function(x)
-        if (#x < 6) then return '' end
-        local c=0
-        for i=1,6 do c=c+(x:sub(i,i)=='1' and 2^(6-i) or 0) end
-        return b:sub(c+1,c+1)
-    end)..({ '', '==', '=' })[#data%3+1])
-end
+    <div id="alertBanner" class="alert-banner">
+        <h3 id="alertHeader">📢 ประกาศล่าสุด!</h3>
+        <p id="alertBody" style="font-size: 18px; font-weight: bold;"></p>
+        <small id="alertTime"></small>
+    </div>
 
-local function sendAlert(messageText)
-    local apiUrl = "https://api.github.com/repos/"..OWNER.."/"..REPO.."/contents/"..PATH
-    local headers = {
-        ["Authorization"] = "Bearer " .. TOKEN,
-        ["Accept"] = "application/vnd.github.v3+json",
-        ["Content-Type"] = "application/json"
+    <div class="history-box">
+        <h3>📜 ประวัติการประกาศย้อนหลัง</h3>
+        <div id="historyList"></div>
+    </div>
+</div>
+
+<script>
+    let lastProcessedId = 0; // ตั้งค่าเริ่มต้นเป็น 0 เพื่อรองรับ ID 1 ได้ทันที
+    let isListening = false;
+
+    const ALERTS_URL = "https://raw.githubusercontent.com/pipe-2467/BFL-Party-s-warning/refs/heads/main/alerts.json";
+    const REPO_A_BASE = "https://raw.githubusercontent.com/pipe-2467/BFL-Party-s-warning/refs/heads/main/";
+
+    function initListener() {
+        isListening = true;
+        document.getElementById('listenBtn').style.display = 'none';
+        document.getElementById('statusText').innerText = "SYSTEM STATUS: 🟢 LIVE LISTENING ACTIVE";
+        
+        fetchAlerts();
+        setInterval(fetchAlerts, 3000); // ดักฟังข้อมูลทุกๆ 3 วินาที
     }
 
-    local getRes = requestFunc({Url = apiUrl, Method = "GET", Headers = headers})
-    local oldData = { alerts = {} }
-    local sha = nil
+    async function fetchAlerts() {
+        try {
+            const response = await fetch(ALERTS_URL + "?t=" + Date.now(), { cache: "no-store" });
+            if (!response.ok) return;
 
-    if getRes.StatusCode == 200 then
-        local responseInfo = HttpService:JSONDecode(getRes.Body)
-        sha = responseInfo.sha
-        local rawRes = requestFunc({Url = "https://raw.githubusercontent.com/"..OWNER.."/"..REPO.."/main/"..PATH.."?t="..os.time(), Method = "GET"})
-        if rawRes.StatusCode == 200 then
-            oldData = HttpService:JSONDecode(rawRes.Body)
-        end
-    end
+            const data = await response.json();
+            if (!data.alerts || data.alerts.length === 0) return;
 
-    if not oldData.alerts then oldData.alerts = {} end
+            // อัปเดตรายการย้อนหลังเสมอ
+            renderHistory(data.alerts);
 
-    local newId = (#oldData.alerts) + 1
-    local newAlert = {
-        id = newId,
-        message = messageText,
-        time = os.date("%H:%M:%S")
+            const latest = data.alerts[data.alerts.length - 1];
+
+            // ถ้าเจอ ID ใหม่กว่าที่เราเคยอ่าน (รวมถึง ID 1 ตอนเปิดเว็บครั้งแรก)
+            if (latest.id > lastProcessedId) {
+                lastProcessedId = latest.id;
+                triggerAlertProcess(latest);
+            }
+        } catch (err) {
+            console.error("Fetch Error:", err);
+        }
     }
 
-    table.insert(oldData.alerts, newAlert)
+    function triggerAlertProcess(alertData) {
+        // 1. แสดงข้อความประกาศบนหน้าเว็บ
+        const banner = document.getElementById('alertBanner');
+        document.getElementById('alertBody').innerText = alertData.message;
+        document.getElementById('alertTime').innerText = "เวลา: " + alertData.time + " (ID: " + alertData.id + ")";
+        banner.style.display = "block";
 
-    local newJsonStr = HttpService:JSONEncode(oldData)
-    local putBody = HttpService:JSONEncode({
-        message = "BFL Alert ID " .. newId,
-        content = base64Encode(newJsonStr),
-        sha = sha
-    })
+        if (!isListening) return;
 
-    local putRes = requestFunc({Url = apiUrl, Method = "PUT", Headers = headers, Body = putBody})
-    return (putRes.StatusCode == 200 or putRes.StatusCode == 201), newId
-end
+        // 2. เล่นเสียง Intro (.webm)
+        const introAudio = new Audio(REPO_A_BASE + "BFL-Partys-alert.webm?t=" + Date.now());
+        
+        introAudio.play().then(() => {
+            console.log("▶ Playing Intro Sound...");
+        }).catch(e => console.warn("Audio autoplay error:", e));
 
--- UI Windows 95/98 Classic Design
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "BFL_Retro_UI"
-screenGui.Parent = CoreGui:FindFirstChild("RobloxGui") or game.Players.LocalPlayer:WaitForChild("PlayerGui")
+        // 3. เมื่อเสียง Intro เล่นจบ จะเล่นเสียง TTS (.webm) ต่อทันที
+        introAudio.onended = function() {
+            const ttsUrl = REPO_A_BASE + "announcements/bfl-Announcement-" + alertData.id + ".webm?t=" + Date.now();
+            const ttsAudio = new Audio(ttsUrl);
 
--- Outer Window (Classic Gray Window)
-local window = Instance.new("Frame")
-window.Size = UDim2.new(0, 320, 0, 180)
-window.Position = UDim2.new(0.5, -160, 0.5, -90)
-window.BackgroundColor3 = Color3.fromRGB(192, 192, 192)
-window.BorderSizePixel = 0
-window.Active = true
-window.Parent = screenGui
+            ttsAudio.play().then(() => {
+                console.log("▶ Playing TTS Announcement...");
+            }).catch(e => console.warn("TTS Sound not found or error:", e));
+        };
+    }
 
--- Outer 3D Border Effects
-local bTop = Instance.new("Frame", window); bTop.Size = UDim2.new(1,0,0,2); bTop.BackgroundColor3 = Color3.fromRGB(255,255,255); bTop.BorderSizePixel = 0
-local bLeft = Instance.new("Frame", window); bLeft.Size = UDim2.new(0,2,1,0); bLeft.BackgroundColor3 = Color3.fromRGB(255,255,255); bLeft.BorderSizePixel = 0
-local bBottom = Instance.new("Frame", window); bBottom.Size = UDim2.new(1,0,0,2); bBottom.Position = UDim2.new(0,0,1,-2); bBottom.BackgroundColor3 = Color3.fromRGB(128,128,128); bBottom.BorderSizePixel = 0
-local bRight = Instance.new("Frame", window); bRight.Size = UDim2.new(0,2,1,0); bRight.Position = UDim2.new(1,-2,0,0); bRight.BackgroundColor3 = Color3.fromRGB(128,128,128); bRight.BorderSizePixel = 0
+    function renderHistory(alerts) {
+        const list = document.getElementById('historyList');
+        list.innerHTML = "";
+        
+        const reversed = [...alerts].reverse();
+        reversed.forEach(item => {
+            const div = document.createElement('div');
+            div.className = 'history-item';
+            div.innerHTML = `<strong>[${item.time}] ID ${item.id}:</strong> ${item.message}`;
+            list.appendChild(div);
+        });
+    }
+</script>
 
--- Title Bar (Windows Blue)
-local titleBar = Instance.new("Frame")
-titleBar.Size = UDim2.new(1, -8, 0, 22)
-titleBar.Position = UDim2.new(0, 4, 0, 4)
-titleBar.BackgroundColor3 = Color3.fromRGB(0, 0, 128)
-titleBar.BorderSizePixel = 0
-titleBar.Active = true
-titleBar.Parent = window
-
-local titleText = Instance.new("TextLabel")
-titleText.Size = UDim2.new(1, -26, 1, 0)
-titleText.Position = UDim2.new(0, 6, 0, 0)
-titleText.BackgroundTransparency = 1
-titleText.TextColor3 = Color3.fromRGB(255, 255, 255)
-titleText.Text = "BFL Party Alert Manager.exe"
-titleText.Font = Enum.Font.SourceSansBold
-titleText.TextSize = 14
-titleText.TextXAlignment = Enum.TextXAlignment.Left
-titleText.Parent = titleBar
-
--- Close Button [X]
-local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 18, 0, 18)
-closeBtn.Position = UDim2.new(1, -20, 0, 2)
-closeBtn.BackgroundColor3 = Color3.fromRGB(192, 192, 192)
-closeBtn.BorderColor3 = Color3.fromRGB(0, 0, 0)
-closeBtn.Text = "r" -- Marlett Font 'r' is 'X'
-closeBtn.Font = Enum.Font.Marlett
-closeBtn.TextSize = 10
-closeBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
-closeBtn.Parent = titleBar
-
--- Input Field Box
-local msgInput = Instance.new("TextBox")
-msgInput.Size = UDim2.new(0.92, 0, 0, 60)
-msgInput.Position = UDim2.new(0.04, 0, 0.22, 0)
-msgInput.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-msgInput.BorderColor3 = Color3.fromRGB(128, 128, 128)
-msgInput.TextColor3 = Color3.fromRGB(0, 0, 0)
-msgInput.PlaceholderText = "พิมพ์ข้อความประกาศ..."
-msgInput.Text = ""
-msgInput.TextWrapped = true
-msgInput.Font = Enum.Font.SourceSans
-msgInput.TextSize = 15
-msgInput.Parent = window
-
--- Send Button
-local sendBtn = Instance.new("TextButton")
-sendBtn.Size = UDim2.new(0.92, 0, 0, 32)
-sendBtn.Position = UDim2.new(0.04, 0, 0.7, 0)
-sendBtn.BackgroundColor3 = Color3.fromRGB(192, 192, 192)
-sendBtn.BorderColor3 = Color3.fromRGB(0, 0, 0)
-sendBtn.Text = "ส่งประกาศ [Send]"
-sendBtn.Font = Enum.Font.SourceSansBold
-sendBtn.TextSize = 14
-sendBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
-sendBtn.Parent = window
-
--- Window Drag Logic
-local dragging, dragInput, dragStart, startPos
-titleBar.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragStart = input.Position
-        startPos = window.Position
-        input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then dragging = false end
-        end)
-    end
-end)
-titleBar.InputChanged:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-        dragInput = input
-    end
-end)
-UserInputService.InputChanged:Connect(function(input)
-    if input == dragInput and dragging then
-        local delta = input.Position - dragStart
-        window.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-    end
-end)
-
-closeBtn.MouseButton1Click:Connect(function() screenGui:Destroy() end)
-
-sendBtn.MouseButton1Click:Connect(function()
-    if msgInput.Text == "" then return end
-    sendBtn.Text = "กำลังส่ง..."
-    sendBtn.AutoButtonColor = false
-    
-    local success, id = sendAlert(msgInput.Text)
-    if success then
-        sendBtn.Text = "ส่งสำเร็จ! (ID: " .. id .. ")"
-        msgInput.Text = ""
-    else
-        sendBtn.Text = "ส่งล้มเหลว!"
-    end
-    task.wait(2)
-    sendBtn.Text = "ส่งประกาศ [Send]"
-    sendBtn.AutoButtonColor = true
-end)
-                if (data.alerts && data.alerts.length > 0) {
-                    const latest = data.alerts[data.alerts.length - 1];
-                    
-                    if (latest.id > lastId) {
-                        lastId = latest.id;
-                        document.getElementById('live-msg').innerText = "📢 " + latest.message;
-                        
-                        // เล่นเสียง Intro
-                        const audio = new Audio('BFL-Partys-alert.webm');
-                        audio.play();
-                        
-                        updateHistory(data.alerts);
-                    }
-                }
-            } catch (e) { console.error("Error:", e); }
-        }
-
-        function updateHistory(alerts) {
-            const hist = document.getElementById('history');
-            hist.innerHTML = "<h3>ประวัติย้อนหลัง:</h3>" + 
-                alerts.slice().reverse().map(a => `<div class="alert-box">${a.message}</div>`).join('');
-        }
-    </script>
 </body>
 </html>
